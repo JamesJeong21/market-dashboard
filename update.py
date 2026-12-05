@@ -78,12 +78,44 @@ def rows(df):
             for d, r in zip(df.index[-90:], df.values[-90:])]
 
 
-def item(name, s, value, hit, note=""):
+def graph(lines, guide=None):
+    """최근 1년 그래프. lines: [(이름, 시계열)], guide: (설명, 값)"""
+    lines = [(n, s.dropna()) for n, s in lines if s is not None]
+    if not lines:
+        return None
+    df = pd.concat([s for _, s in lines], axis=1, sort=True)
+    df = df[df.index >= df.index[-1] - pd.Timedelta(days=365)].ffill().dropna()
+    if len(df) < 2:
+        return None
+    return {"names": [n for n, _ in lines],
+            "rows": [[f"{d:%Y-%m-%d}"] + [round(float(v), 3) for v in r] for d, r in zip(df.index, df.values)],
+            "guide": None if guide is None or guide[1] is None else [guide[0], round(float(guide[1]), 3)]}
+
+
+def level_before(s, days, add):
+    """days일 전 값 + add (스프레드 경고선)"""
+    if s is None:
+        return None
+    past = s[:s.index[-1] - pd.Timedelta(days=days)]
+    return float(past.iloc[-1] + add) if len(past) else None
+
+
+def yoy(p):
+    """전년 같은 달 대비 %. 빠진 달이 있어도 날짜로 맞춤"""
+    if p is None:
+        return None
+    prev = p.copy()
+    prev.index = prev.index + pd.DateOffset(years=1)
+    s = ((p / prev.reindex(p.index) - 1) * 100).dropna()
+    return s if len(s) else None
+
+
+def item(name, s, value, hit, note="", chart=None):
     """s: 판단에 쓴 시계열. 없으면 '자료 없음' 처리"""
     if s is None or value is None:
-        return {"name": name, "value": "자료 없음", "hit": None, "note": ""}
+        return {"name": name, "value": "자료 없음", "hit": None, "note": "", "chart": chart}
     return {"name": name, "value": value, "hit": bool(hit),
-            "note": f"{s.index[-1]:%Y-%m-%d} 기준 {note}".strip()}
+            "note": f"{s.index[-1]:%Y-%m-%d} 기준 {note}".strip(), "chart": chart}
 
 
 def verdict(items):
@@ -102,27 +134,34 @@ def verdict(items):
 
 def build(px, vix, f):
     spx = px["^GSPC"]
-    ma50, ma200 = spx.rolling(50).mean().iloc[-1], spx.rolling(200).mean().iloc[-1]
+    s50, s200 = spx.rolling(50).mean(), spx.rolling(200).mean()
+    ma50, ma200 = s50.iloc[-1], s200.iloc[-1]
     hy, curve = f["BAMLH0A0HYM2"], f["T10Y3M"]
     hy1w, hy3m = change(hy, 7), change(hy, 91)
     short = verdict([
-        item("VIX ≥ 20", vix, f"{vix.iloc[-1]:.2f}", vix.iloc[-1] >= 20),
-        item("S&P 500 < 50일선", spx, f"{spx.iloc[-1]:,.0f}", spx.iloc[-1] < ma50, f"· 50일선 {ma50:,.0f}"),
-        item("S&P 500 < 200일선", spx, f"{spx.iloc[-1]:,.0f}", spx.iloc[-1] < ma200, f"· 200일선 {ma200:,.0f}"),
+        item("VIX ≥ 20", vix, f"{vix.iloc[-1]:.2f}", vix.iloc[-1] >= 20,
+             chart=graph([("VIX", vix)], ("기준 20", 20))),
+        item("S&P 500 < 50일선", spx, f"{spx.iloc[-1]:,.0f}", spx.iloc[-1] < ma50, f"· 50일선 {ma50:,.0f}",
+             graph([("S&P 500", spx), ("50일선", s50)])),
+        item("S&P 500 < 200일선", spx, f"{spx.iloc[-1]:,.0f}", spx.iloc[-1] < ma200, f"· 200일선 {ma200:,.0f}",
+             graph([("S&P 500", spx), ("200일선", s200)])),
         item("하이일드 스프레드 1주 +0.25%p 이상", hy, None if hy1w is None else f"{hy1w:+.2f}%p",
-             hy1w is not None and hy1w >= 0.25),
+             hy1w is not None and hy1w >= 0.25,
+             chart=graph([("하이일드 스프레드(%)", hy)], ("1주 전 +0.25%p", level_before(hy, 7, 0.25)))),
     ])
     inverted = curve is not None and (curve[curve.index[-1] - pd.Timedelta(days=365):] < 0).any()
     nf, sahm = f["NFCI"], f["SAHMREALTIME"]
+    curves = graph([("10년−3개월", curve), ("10년−2년", f["T10Y2Y"])], ("역전 기준 0", 0))
     long = verdict([
         item("10년−3개월 금리차: 현재 또는 1년 내 역전", curve,
-             None if curve is None else f"{curve.iloc[-1]:+.2f}%p", inverted),
+             None if curve is None else f"{curve.iloc[-1]:+.2f}%p", inverted, chart=curves),
         item("하이일드 스프레드 3개월 +1%p 이상", hy, None if hy3m is None else f"{hy3m:+.2f}%p",
-             hy3m is not None and hy3m >= 1.0),
+             hy3m is not None and hy3m >= 1.0,
+             chart=graph([("하이일드 스프레드(%)", hy)], ("3개월 전 +1%p", level_before(hy, 91, 1.0)))),
         item("금융여건지수 NFCI > 0", nf, None if nf is None else f"{nf.iloc[-1]:.2f}",
-             nf is not None and nf.iloc[-1] > 0),
+             nf is not None and nf.iloc[-1] > 0, chart=graph([("NFCI", nf)], ("기준 0", 0))),
         item("Sahm Rule ≥ 0.5", sahm, None if sahm is None else f"{sahm.iloc[-1]:.2f}",
-             sahm is not None and sahm.iloc[-1] >= 0.5),
+             sahm is not None and sahm.iloc[-1] >= 0.5, chart=graph([("Sahm Rule", sahm)], ("기준 0.5", 0.5))),
     ])
 
     assets = []
@@ -148,16 +187,15 @@ def build(px, vix, f):
     short["comment"] += f" SOXX MACD는 일봉 {soxx['dstate']}, 주봉 {soxx['wstate']}입니다."
 
     refs = []
-    def ref(name, s, text):
+    def ref(name, s, text, chart=None):
         if s is not None:
-            refs.append({"name": name, "value": text(s), "date": f"{s.index[-1]:%Y-%m-%d}"})
-    ref("10년−2년 금리차", f["T10Y2Y"], lambda s: f"{s.iloc[-1]:+.2f}%p")
+            refs.append({"name": name, "value": text(s), "date": f"{s.index[-1]:%Y-%m-%d}",
+                         "chart": chart or graph([(name, s)])})
+    ref("10년−2년 금리차", f["T10Y2Y"], lambda s: f"{s.iloc[-1]:+.2f}%p", curves)
     ref("하이일드 스프레드", hy, lambda s: f"{s.iloc[-1]:.2f}%")
     ref("신규 실업수당 청구", f["ICSA"], lambda s: f"{s.iloc[-1]:,.0f}")
     ref("10년 실질금리", f["DFII10"], lambda s: f"{s.iloc[-1]:.2f}%")
-    p = f["PCEPILFE"]
-    if p is not None and len(p) > 12:
-        ref("근원 PCE (전년 대비)", p, lambda s: f"{(s.iloc[-1] / s.iloc[-13] - 1) * 100:.1f}%")
+    ref("근원 PCE (전년 대비)", yoy(f["PCEPILFE"]), lambda s: f"{s.iloc[-1]:.1f}%")
 
     return {"updated": datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M KST"),
             "short": short, "long": long, "refs": refs, "assets": assets}
