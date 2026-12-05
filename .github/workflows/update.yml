@@ -2,6 +2,7 @@ name: update-dashboard
 on:
   schedule:
     - cron: "30 22 * * 1-5"   # 한국시간 화~토 07:30 (미국 장 마감 후)
+    - cron: "45 14 * * 1-5"   # 한국시간 월~금 23:45 (미국 장중)
   workflow_dispatch:
   push:
     branches: [main]
