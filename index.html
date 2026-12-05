@@ -48,10 +48,10 @@ for(const t of [hi,(hi+lo)/2,lo]){add("line",{x1:P,x2:W,y1:Y(t),y2:Y(t),stroke:"
 if(bars)rows.forEach((r,i)=>add("rect",{x:X(i)-1,width:2,y:Math.min(Y(0),Y(r[4])),height:Math.abs(Y(r[4])-Y(0)),fill:r[4]>=0?"var(--blue)":"var(--down)",opacity:.55}));
 cols.forEach((c,j)=>add("polyline",{fill:"none","stroke-width":1.8,stroke:j?"var(--orange)":"var(--blue)",points:rows.map((r,i)=>X(i)+","+Y(r[c])).join(" ")}));
 add("text",{x:P,y:H-4,"font-size":9,fill:"var(--mut)"},rows[0][0]);add("text",{x:W-2,y:H-4,"font-size":9,"text-anchor":"end",fill:"var(--mut)"},rows.at(-1)[0]);return s}
-function asset(a){const c=card(`${a.name}  ${a.close.toLocaleString()} (${a.day>0?"+":""}${a.day}%)`);c.append(el("small",`${a.date} 종가`));row(c,"일봉 MACD",a.dstate);row(c,"주봉 MACD",a.wstate);
+function asset(a){const c=card(`${a.name}  ${a.close.toLocaleString()} (${a.day>0?"+":""}${a.day}%)`);c.append(el("small",a.live?`${a.date} 장중 값 (미확정)`:`${a.date} 종가`));row(c,"일봉 MACD",a.dstate);row(c,"주봉 MACD",a.wstate);
 const sel=el("select");sel.setAttribute("aria-label","주기");sel.append(new Option("일봉","d"),new Option("주봉 (이번 주는 진행 중일 수 있음)","w"));const box=el("div");
 const draw=()=>{const r=a[sel.value];box.replaceChildren(el("small","종가"),chart(r,[1]),el("small",`MACD(파랑) ${r.at(-1)[2]} · Signal(주황) ${r.at(-1)[3]} · Osc(막대) ${r.at(-1)[4]}`),chart(r,[2,3],true))};sel.onchange=draw;c.append(sel,box);draw()}
-fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{document.getElementById("upd").textContent="갱신: "+d.updated;
+fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{document.getElementById("upd").textContent="갱신: "+d.updated+(d.live?` · 장중 값 (뉴욕 ${d.live} 실행, 미확정·지연 가능)`:"");
 const last=d.assets[0].date;if(Date.now()-Date.parse(last)>5*864e5){const s=document.getElementById("stale");s.hidden=false;s.textContent=`가격이 ${last} 이후 갱신되지 않았습니다. Actions 실행 기록을 확인하세요.`}
 verdict("단기 (며칠~몇 주)",d.short);verdict("중장기 (몇 개월 이상)",d.long);[...d.assets].sort((a,b)=>(b.name==="SOXX")-(a.name==="SOXX")).forEach(asset);
 const c=card("참고 지표");for(const r of d.refs)row(c,r.name,r.value,r.date+" 기준",r.chart)}).catch(()=>{document.getElementById("upd").textContent="데이터를 불러오지 못했습니다."});

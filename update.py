@@ -21,14 +21,22 @@ def prices(symbol):
             if len(s) >= 250:
                 s.index = pd.DatetimeIndex(s.index.date)
                 now = datetime.now(ZoneInfo("America/New_York"))
-                # 장중에 실행하면 미완성인 당일 값은 제외
-                if s.index[-1].date() == now.date() and (now.hour, now.minute) < (16, 30):
+                # 장중에는 당일의 현재가를 포함, 개장 전의 당일 값만 제외
+                if s.index[-1].date() == now.date() and (now.hour, now.minute) < (9, 30):
                     s = s.iloc[:-1]
                 return s
         except Exception as e:
             print(symbol, e, file=sys.stderr)
         time.sleep(5 * (attempt + 1))
     raise SystemExit(f"{symbol} 가격을 받지 못했습니다. 이전 게시본을 유지합니다.")
+
+
+def live_time(s, now=None):
+    """마지막 가격이 장중(미확정) 값이면 뉴욕 시각, 아니면 None"""
+    now = now or datetime.now(ZoneInfo("America/New_York"))
+    if s.index[-1].date() == now.date() and (9, 30) <= (now.hour, now.minute) < (16, 15):
+        return now.strftime("%H:%M")
+    return None
 
 
 def fred(series):
@@ -170,7 +178,7 @@ def build(px, vix, f):
         d = macd(s)
         w = macd(s.resample("W-FRI").last().dropna())
         assets.append({"name": name, "date": f"{s.index[-1]:%Y-%m-%d}", "close": round(float(s.iloc[-1]), 2),
-                       "day": round(float(s.pct_change().iloc[-1] * 100), 2),
+                       "day": round(float(s.pct_change().iloc[-1] * 100), 2), "live": live_time(s) is not None,
                        "dstate": state(d), "wstate": state(w), "d": rows(d), "w": rows(w)})
 
     def hits(v):
@@ -198,7 +206,7 @@ def build(px, vix, f):
     ref("근원 PCE (전년 대비)", yoy(f["PCEPILFE"]), lambda s: f"{s.iloc[-1]:.1f}%")
 
     return {"updated": datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M KST"),
-            "short": short, "long": long, "refs": refs, "assets": assets}
+            "live": live_time(px["^GSPC"]), "short": short, "long": long, "refs": refs, "assets": assets}
 
 
 def main():
